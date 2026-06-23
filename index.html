@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TV Video Loop</title>
+  <style>
+    html,
+    body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      width: 100%;
+      background: #000;
+      overflow: hidden;
+      cursor: none;
+      /* hide cursor on the TV */
+    }
+
+    /* Wrapper fills the screen; the iframe is scaled to fully cover it (no black bars). */
+    #stage {
+      position: fixed;
+      inset: 0;
+      background: #000;
+      overflow: hidden;
+    }
+
+    /* Scale a 16:9 iframe to cover any screen ratio, centered. */
+    #player {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: 100vw;
+      height: 56.25vw;
+      /* 16:9 height based on width  */
+      min-height: 100vh;
+      min-width: 177.78vh;
+      /* 16:9 width based on height  */
+      transform: translate(-50%, -50%);
+      border: 0;
+      pointer-events: none;
+      /* ignore clicks; pure display */
+    }
+
+    /* ---- Control overlay (YouTube-style) ---- */
+    #controls {
+      position: fixed;
+      inset: 0;
+      z-index: 10;
+      opacity: 0;
+      transition: opacity 0.25s ease;
+      pointer-events: none;        /* hidden state ignores input */
+    }
+
+    /* When the body is "active" (recent mouse move), show controls + cursor. */
+    body.active {
+      cursor: auto;
+    }
+
+    body.active #controls {
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    .ctrl-btn {
+      position: absolute;
+      top: 50%;
+      transform: translateY(-50%);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(0, 0, 0, 0.55);
+      border: none;
+      border-radius: 50%;
+      color: #fff;
+      cursor: pointer;
+      padding: 0;
+      transition: background 0.2s ease, transform 0.1s ease;
+    }
+
+    .ctrl-btn:hover {
+      background: rgba(0, 0, 0, 0.8);
+    }
+
+    .ctrl-btn:active {
+      transform: translateY(-50%) scale(0.92);
+    }
+
+    .ctrl-btn svg {
+      fill: #fff;
+    }
+
+    /* Center play/pause */
+    #btn-play {
+      left: 50%;
+      transform: translate(-50%, -50%);
+      width: 64px;
+      height: 64px;
+    }
+
+    #btn-play:active {
+      transform: translate(-50%, -50%) scale(0.92);
+    }
+
+    #btn-play svg {
+      width: 46%;
+      height: 46%;
+    }
+
+    /* Previous / Next pinned to the left & right edges */
+    .ctrl-btn.side {
+      width: 48px;
+      height: 48px;
+    }
+
+    #btn-prev { left: 3vw; }
+    #btn-next { right: 3vw; }
+
+    .ctrl-btn.side svg {
+      width: 46%;
+      height: 46%;
+    }
+  </style>
+</head>
+
+<body>
+  <div id="stage">
+    <div id="player"></div>
+  </div>
+
+  <div id="controls">
+    <button id="btn-prev" class="ctrl-btn side" title="Previous (←)" aria-label="Previous">
+      <!-- Previous: skip-back icon -->
+      <svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/></svg>
+    </button>
+
+    <button id="btn-play" class="ctrl-btn" title="Play / Pause (Space)" aria-label="Play or pause">
+      <!-- Icon swapped in JS between play and pause -->
+      <svg id="icon-play" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+    </button>
+
+    <button id="btn-next" class="ctrl-btn side" title="Next (→)" aria-label="Next">
+      <!-- Next: skip-forward icon -->
+      <svg viewBox="0 0 24 24"><path d="M16 6h2v12h-2zM6 18l8.5-6L6 6z"/></svg>
+    </button>
+  </div>
+
+  <script>
+    /* =========================================================
+       EDIT THIS LIST — paste your YouTube video URLs or IDs here.
+       Both full URLs and bare 11-char IDs are accepted.
+       Examples:
+         "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+         "https://youtu.be/dQw4w9WgXcQ"
+         "dQw4w9WgXcQ"
+       ========================================================= */
+    const VIDEO_URLS = [
+      "https://youtu.be/tRdPPgPrQ5U?si=HtSixC3pVsQe0nzk",
+      "https://youtu.be/kcAJFFTDLco?si=p6lWY7iXC652D2XX",
+      "https://youtu.be/jwfpKhZwV58?si=C5obA_YM_Hx1hIhl",
+      "https://youtu.be/yHh4O3xmUWA?si=7Tf7IpdOsL0ruSZ2",
+      "https://youtu.be/RltWW2-o-CU?si=Zty03CsXRyI_TUp4",
+      "https://youtu.be/n6DBcYJ8wqY?si=E6SPfL5QQTRU_-x3",
+      "https://youtu.be/z3hLPFhzV5E?si=Ht4vnFmYeR-CdHv1",
+      "https://youtu.be/KODtnzRD73k?si=mZNWOWyOVTDcrRPi",
+      "https://youtu.be/vkuknDtppZQ?si=9OxeBU5fVJifkxgS",
+      "https://youtu.be/E-G3-YvH4Mg?si=Xskce7YCJl5Vuck2",
+      "https://youtu.be/Vx0fE0EkwwE?si=HjBUN7rrb8ppmbdn",
+      "https://youtu.be/jk4BkRvpFvo?si=QjC97Dy0biZul23X",
+      "https://youtu.be/IC8XRmBaNxw?si=E-fj63QWTKBIFfSm",
+      "https://youtu.be/eVbh7_LRj5g?si=3B9d8Eg268xC_8Z0",
+      "https://youtu.be/snuk1RIqQb0?si=rCsywfYRDUI6nRfF",
+      "https://youtu.be/F0nZAV420OY?si=9Es0xTjtlNBCCwAm",
+      "https://youtu.be/18EDtkDQDm4?si=k9Z4v-wGID_4LlLA"
+    ];
+
+    /* ---- Config ---- */
+    const STALL_TIMEOUT_MS = 20000; // if a video won't start playing, skip it
+
+    /* ---- Extract the 11-char video ID from any YouTube URL/ID form ---- */
+    function toVideoId(input) {
+      if (!input) return null;
+      const s = String(input).trim();
+      // Already a bare ID
+      if (/^[a-zA-Z0-9_-]{11}$/.test(s)) return s;
+      // watch?v=ID , youtu.be/ID , /embed/ID , /shorts/ID , &v=ID
+      const m = s.match(/(?:v=|\/embed\/|youtu\.be\/|\/shorts\/|\/v\/)([a-zA-Z0-9_-]{11})/);
+      return m ? m[1] : null;
+    }
+
+    const VIDEO_IDS = VIDEO_URLS.map(toVideoId).filter(Boolean);
+
+    let player;
+    let current = 0;
+    let stallTimer = null;
+
+    function clearStallTimer() {
+      if (stallTimer) { clearTimeout(stallTimer); stallTimer = null; }
+    }
+
+    function armStallTimer() {
+      clearStallTimer();
+      stallTimer = setTimeout(() => {
+        console.warn("Stalled on index", current, "-> skipping");
+        next();
+      }, STALL_TIMEOUT_MS);
+    }
+
+    function next() {
+      if (VIDEO_IDS.length === 0 || !player) return;
+      current = (current + 1) % VIDEO_IDS.length;
+      armStallTimer();
+      player.loadVideoById(VIDEO_IDS[current]);
+    }
+
+    function prev() {
+      if (VIDEO_IDS.length === 0 || !player) return;
+      current = (current - 1 + VIDEO_IDS.length) % VIDEO_IDS.length;
+      armStallTimer();
+      player.loadVideoById(VIDEO_IDS[current]);
+    }
+
+    function togglePlay() {
+      if (!player) return;
+      const state = player.getPlayerState();
+      if (state === YT.PlayerState.PLAYING || state === YT.PlayerState.BUFFERING) {
+        player.pauseVideo();
+      } else {
+        player.playVideo();
+      }
+    }
+
+    /* SVG path data for the center button's two states */
+    const ICON_PLAY = "M8 5v14l11-7z";
+    const ICON_PAUSE = "M6 5h4v14H6zm8 0h4v14h-4z";
+
+    function setPlayIcon(isPlaying) {
+      const path = document.querySelector("#icon-play path");
+      if (path) path.setAttribute("d", isPlaying ? ICON_PAUSE : ICON_PLAY);
+    }
+
+    /* ---- Auto-hide overlay: show on mouse move / key, hide after idle ---- */
+    let hideTimer = null;
+    function showControls() {
+      document.body.classList.add("active");
+      if (hideTimer) clearTimeout(hideTimer);
+      hideTimer = setTimeout(() => document.body.classList.remove("active"), 3000);
+    }
+
+    function wireControls() {
+      document.getElementById("btn-play").addEventListener("click", togglePlay);
+      document.getElementById("btn-next").addEventListener("click", next);
+      document.getElementById("btn-prev").addEventListener("click", prev);
+
+      window.addEventListener("mousemove", showControls);
+      window.addEventListener("click", showControls);
+
+      window.addEventListener("keydown", (e) => {
+        if (e.code === "Space") { e.preventDefault(); togglePlay(); showControls(); }
+        else if (e.code === "ArrowRight") { next(); showControls(); }
+        else if (e.code === "ArrowLeft") { prev(); showControls(); }
+      });
+    }
+
+    /* ---- YouTube IFrame API entry point (called automatically) ---- */
+    function onYouTubeIframeAPIReady() {
+      if (VIDEO_IDS.length === 0) {
+        document.body.style.cursor = "auto";
+        document.getElementById("player").outerHTML =
+          '<div style="color:#fff;font-family:sans-serif;padding:2rem;font-size:1.2rem">' +
+          'No valid video IDs found. Edit the VIDEO_URLS list in index.html.</div>';
+        return;
+      }
+
+      player = new YT.Player("player", {
+        videoId: VIDEO_IDS[0],
+        playerVars: {
+          autoplay: 1,
+          mute: 1,              // required for autoplay without a click
+          controls: 0,
+          rel: 0,              // don't pull in others' related videos
+          modestbranding: 1,
+          fs: 0,
+          disablekb: 1,
+          playsinline: 1,
+          iv_load_policy: 3     // no annotations
+        },
+        events: {
+          onReady: (e) => {
+            e.target.mute();
+            e.target.playVideo();
+            armStallTimer();
+            wireControls();
+          },
+          onStateChange: (e) => {
+            // When the current video finishes, advance to OUR next video.
+            // This is what prevents YouTube autoplay from showing other channels.
+            if (e.data === YT.PlayerState.ENDED) {
+              next();
+            } else if (e.data === YT.PlayerState.PLAYING) {
+              clearStallTimer();  // playing fine
+              setPlayIcon(true);
+            } else if (e.data === YT.PlayerState.BUFFERING) {
+              armStallTimer();
+            } else if (e.data === YT.PlayerState.PAUSED) {
+              setPlayIcon(false);
+            }
+          },
+          onError: () => {
+            // Removed / blocked / private video — skip past it.
+            console.warn("Error on index", current, "-> skipping");
+            next();
+          }
+        }
+      });
+    }
+
+    /* ---- Load the YouTube IFrame API ---- */
+    (function loadApi() {
+      const tag = document.createElement("script");
+      tag.src = "https://www.youtube.com/iframe_api";
+      document.head.appendChild(tag);
+    })();
+  </script>
+</body>
+
+</html>
