@@ -50,7 +50,8 @@
       z-index: 10;
       opacity: 0;
       transition: opacity 0.25s ease;
-      pointer-events: none;        /* hidden state ignores input */
+      pointer-events: none;
+      /* hidden state ignores input */
     }
 
     /* When the body is "active" (recent mouse move), show controls + cursor. */
@@ -114,8 +115,13 @@
       height: 48px;
     }
 
-    #btn-prev { left: 3vw; }
-    #btn-next { right: 3vw; }
+    #btn-prev {
+      left: 3vw;
+    }
+
+    #btn-next {
+      right: 3vw;
+    }
 
     .ctrl-btn.side svg {
       width: 46%;
@@ -132,17 +138,23 @@
   <div id="controls">
     <button id="btn-prev" class="ctrl-btn side" title="Previous (←)" aria-label="Previous">
       <!-- Previous: skip-back icon -->
-      <svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/></svg>
+      <svg viewBox="0 0 24 24">
+        <path d="M6 6h2v12H6zm3.5 6l8.5 6V6z" />
+      </svg>
     </button>
 
     <button id="btn-play" class="ctrl-btn" title="Play / Pause (Space)" aria-label="Play or pause">
       <!-- Icon swapped in JS between play and pause -->
-      <svg id="icon-play" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+      <svg id="icon-play" viewBox="0 0 24 24">
+        <path d="M8 5v14l11-7z" />
+      </svg>
     </button>
 
     <button id="btn-next" class="ctrl-btn side" title="Next (→)" aria-label="Next">
       <!-- Next: skip-forward icon -->
-      <svg viewBox="0 0 24 24"><path d="M16 6h2v12h-2zM6 18l8.5-6L6 6z"/></svg>
+      <svg viewBox="0 0 24 24">
+        <path d="M16 6h2v12h-2zM6 18l8.5-6L6 6z" />
+      </svg>
     </button>
   </div>
 
@@ -221,6 +233,19 @@
       player.loadVideoById(VIDEO_IDS[current]);
     }
 
+    /* Forcefully turn off captions/subtitles (some videos force them on). */
+    function disableCaptions() {
+      if (!player) return;
+      try {
+        // Unload both the legacy and current captions modules.
+        player.unloadModule("captions");
+        player.unloadModule("cc");
+        // Belt-and-suspenders: set an empty caption track.
+        player.setOption("captions", "track", {});
+        player.setOption("cc", "track", {});
+      } catch (e) { /* module may not be ready yet — ignore */ }
+    }
+
     function togglePlay() {
       if (!player) return;
       const state = player.getPlayerState();
@@ -284,11 +309,14 @@
           fs: 0,
           disablekb: 1,
           playsinline: 1,
-          iv_load_policy: 3     // no annotations
+          iv_load_policy: 3,    // no annotations
+          cc_load_policy: 0,    // don't force-load captions
+          cc_lang_pref: "none"  // discourage a default caption track
         },
         events: {
           onReady: (e) => {
             e.target.mute();
+            disableCaptions();
             e.target.playVideo();
             armStallTimer();
             wireControls();
@@ -300,6 +328,7 @@
               next();
             } else if (e.data === YT.PlayerState.PLAYING) {
               clearStallTimer();  // playing fine
+              disableCaptions();  // strip captions each time a video starts
               setPlayIcon(true);
             } else if (e.data === YT.PlayerState.BUFFERING) {
               armStallTimer();
